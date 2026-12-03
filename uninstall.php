@@ -1,0 +1,61 @@
+<?php
+/**
+ * Uninstall: disconnects the shop from Camille and removes everything the plugin stored.
+ * The Pinci account, its credits and the catalog on Pinci's side are not touched.
+ *
+ * @package CamillePersonalShopper
+ */
+
+defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
+
+if ( ! defined( 'CAMILLE_PS_SERVICE_URL' ) ) {
+	define( 'CAMILLE_PS_SERVICE_URL', 'https://woo.pinci.ai' );
+}
+if ( ! defined( 'CAMILLE_PS_VERSION' ) ) {
+	define( 'CAMILLE_PS_VERSION', '0.6.5' );
+}
+require_once __DIR__ . '/includes/class-camille-ps-options.php';
+require_once __DIR__ . '/includes/class-camille-ps-api.php';
+require_once __DIR__ . '/includes/class-camille-ps-persona.php';
+
+// Best effort: Camille switches off for the shop and the secret stops working.
+if ( Camille_PS_Options::connection() ) {
+	Camille_PS_API::signed( 'POST', '/v1/shop/disconnect', null, 10 );
+}
+
+if ( function_exists( 'as_unschedule_all_actions' ) ) {
+	as_unschedule_all_actions( 'camille_ps_export_page', array(), 'camille-personal-shopper' );
+	as_unschedule_all_actions( 'camille_ps_export_finish', array(), 'camille-personal-shopper' );
+	as_unschedule_all_actions( 'camille_ps_live_update', array(), 'camille-personal-shopper' );
+	as_unschedule_all_actions( 'camille_ps_nightly_sync', array(), 'camille-personal-shopper' );
+	as_unschedule_all_actions( 'camille_ps_copy_photos', array(), 'camille-personal-shopper' );
+	as_unschedule_all_actions( 'camille_ps_ready_check', array(), 'camille-personal-shopper' );
+	as_unschedule_all_actions( 'camille_ps_delete_customer_data', array(), 'camille-personal-shopper' );
+}
+delete_option( 'camille_ps_live_queue' );
+delete_option( 'camille_ps_photo_job' );
+delete_option( 'camille_ps_ready_sent' );
+delete_transient( 'camille_ps_nightly_checked' );
+wp_clear_scheduled_hook( 'camille_ps_refresh_status' );
+
+// Local copy of the personal shopper's photo, in uploads/camille-personal-shopper.
+Camille_PS_Persona::forget();
+$camille_ps_uploads = wp_upload_dir( null, false );
+if ( empty( $camille_ps_uploads['error'] ) ) {
+	require_once ABSPATH . 'wp-admin/includes/file.php';
+	if ( WP_Filesystem() ) {
+		global $wp_filesystem;
+		$wp_filesystem->rmdir( trailingslashit( $camille_ps_uploads['basedir'] ) . Camille_PS_Persona::FOLDER, true );
+	}
+}
+
+// Products left out by hand, and the addresses of the photo copies kept by Camille.
+delete_post_meta_by_key( '_camille_ps_excluded' );
+delete_post_meta_by_key( '_camille_ps_photo' );
+delete_post_meta_by_key( '_camille_ps_photo_failed' );
+delete_metadata( 'user', 0, 'camille_ps_preview', '', true );
+delete_metadata( 'user', 0, 'camille_ps_admin_language', '', true );
+
+foreach ( array( Camille_PS_Options::CONNECTION, Camille_PS_Options::PENDING, Camille_PS_Options::SETTINGS, Camille_PS_Options::SYNC, Camille_PS_Options::BILLING, Camille_PS_Options::WIDGET_KEY, Camille_PS_Options::FILTERS, Camille_PS_API::STATUS_CACHE ) as $camille_ps_option ) {
+	delete_option( $camille_ps_option );
+}
